@@ -1,0 +1,39 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Movimiento {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cuentaId         String   @map("cuenta_id") @db.Uuid
+  tipo             String   @db.VarChar(20) // debito | credito
+  monto            Decimal  @db.Decimal(18, 2)
+  moneda           String   @default("ARS") @db.Char(3)
+  referenciaId     String?  @map("referencia_id") @db.Uuid
+  descripcion      String?  @db.Text
+  cuentaContraparte String? @map("cuenta_contraparte") @db.VarChar(20)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  cuenta           Cuenta   @relation(fields: [cuentaId], references: [id])
+
+  @@index([cuentaId])
+  @@index([referenciaId])
+  @@index([createdAt])
+  @@map("movimientos")
+}
+
+model Cuenta {
+  id            String       @id @db.Uuid
+  numeroCuenta  String       @unique @map("numero_cuenta") @db.VarChar(20)
+  tipo          String       @db.VarChar(20)
+  moneda        String       @default("ARS") @db.Char(3)
+  saldo         Decimal      @default(0) @db.Decimal(18, 2)
+  activo        Boolean      @default(true)
+  movimientos   Movimiento[]
+
+  @@map("cuentas")
+}

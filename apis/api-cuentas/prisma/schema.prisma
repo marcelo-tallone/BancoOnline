@@ -1,0 +1,41 @@
+// api-cuentas — refleja la tabla cuentas (+ Cliente mínimo para la relación)
+// Misma DB que api-clientes; cada API solo declara los modelos que consume.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Cuenta {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId      String   @map("cliente_id") @db.Uuid
+  numeroCuenta   String   @unique @map("numero_cuenta") @db.VarChar(20)
+  tipo           String   @db.VarChar(20) // caja_ahorro | cuenta_corriente
+  moneda         String   @default("ARS") @db.Char(3) // ARS | USD
+  saldo          Decimal  @default(0) @db.Decimal(18, 2)
+  activo         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cliente        Cliente  @relation(fields: [clienteId], references: [id])
+
+  @@index([clienteId])
+  @@index([numeroCuenta])
+  @@map("cuentas")
+}
+
+// Declaración mínima para resolver la relación — no exponemos campos
+// sensibles de cliente desde esta API; para consultarlos se usa api-clientes.
+model Cliente {
+  id       String   @id @db.Uuid
+  dni      String   @unique @db.VarChar(20)
+  nombre   String   @db.VarChar(100)
+  apellido String   @db.VarChar(100)
+  cuentas  Cuenta[]
+
+  @@map("clientes")
+}

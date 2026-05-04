@@ -1,0 +1,22 @@
+---
+serverConfVersion: 1
+
+Defaults:
+  policyProject: 'DefaultPolicies'
+
+ResourceManagers:
+  JDBCProviders:
+    BANCOONLINE_PG:
+      connectionUrlFormat: ''
+      connectionUrlFormatAttr1: ''
+      databaseName: 'bancoonline'
+      databaseSchemaNames: ''
+      databaseType: 'PostgreSQL'
+      description: 'Tallone Bank PostgreSQL via ODBC'
+      environmentParms: ''
+      jarsURL: ''
+      maxConnectionPoolSize: 5
+      portNumber: 5432
+      serverName: 'localhost'
+      type4DatasourceClassName: ''
+      type4DriverClassName: ''

@@ -1,0 +1,141 @@
+# Tallone Bank — Kong Gateway (Capa 2)
+# Configuración declarativa (modo DB-less).
+#
+# Flujo: cliente → Kong (:8000) → API upstream.
+# Para la Fase 1 solo enrutamos api-clientes.
+
+_format_version: "3.0"
+_transform: true
+
+consumers:
+  - username: tallone-bank-app
+    jwt_secrets:
+      - key: tallone-bank
+        secret: tallone-bank-dev-secret-change-in-prod
+        algorithm: HS256
+
+services:
+  # ─────────────────────────────────────────────
+  # API Auth (Capa 4) — Fase 4 (sin JWT, pública)
+  # ─────────────────────────────────────────────
+  - name: api-auth
+    url: http://api-auth:3004/v1/auth
+    routes:
+      - name: api-auth-route
+        paths:
+          - /api/v1/auth
+        strip_path: true
+        preserve_host: false
+        methods: [GET, POST, OPTIONS]
+
+  # ─────────────────────────────────────────────
+  # API Clientes (Capa 4)
+  # ─────────────────────────────────────────────
+  - name: api-clientes
+    url: http://api-clientes:3001/v1/clientes
+    plugins:
+      - name: jwt
+        config:
+          claims_to_verify: [exp]
+    routes:
+      - name: api-clientes-route
+        paths:
+          - /api/v1/clientes
+        strip_path: true
+        preserve_host: false
+        methods: [GET, POST, PATCH, DELETE, OPTIONS]
+
+  # ─────────────────────────────────────────────
+  # API Cuentas (Capa 4) — Fase 2
+  # ─────────────────────────────────────────────
+  - name: api-cuentas
+    url: http://api-cuentas:3002/v1/cuentas
+    plugins:
+      - name: jwt
+        config:
+          claims_to_verify: [exp]
+    routes:
+      - name: api-cuentas-route
+        paths:
+          - /api/v1/cuentas
+        strip_path: true
+        preserve_host: false
+        methods: [GET, POST, PATCH, DELETE, OPTIONS]
+
+  # ─────────────────────────────────────────────
+  # API Movimientos (Capa 4) — Fase 3
+  # ─────────────────────────────────────────────
+  - name: api-movimientos
+    url: http://api-movimientos:3003/v1/movimientos
+    plugins:
+      - name: jwt
+        config:
+          claims_to_verify: [exp]
+    routes:
+      - name: api-movimientos-route
+        paths:
+          - /api/v1/movimientos
+        strip_path: true
+        preserve_host: false
+        methods: [GET, OPTIONS]
+
+  # ─────────────────────────────────────────────
+  # Orquestador Alta de Cuenta (Capa 3) — Fase 2
+  # ─────────────────────────────────────────────
+  - name: orq-alta-cuenta
+    url: http://orq-alta-cuenta:3010/v1/alta-cuenta
+    plugins:
+      - name: jwt
+        config:
+          claims_to_verify: [exp]
+    routes:
+      - name: orq-alta-cuenta-route
+        paths:
+          - /api/v1/alta-cuenta
+        strip_path: true
+        preserve_host: false
+        methods: [GET, POST, OPTIONS]
+
+  # ─────────────────────────────────────────────
+  # Orquestador Transferencias (Capa 3) — Fase 3
+  # ─────────────────────────────────────────────
+  - name: orq-transferencias
+    url: http://orq-transferencias:3011/v1/transferencias
+    plugins:
+      - name: jwt
+        config:
+          claims_to_verify: [exp]
+    routes:
+      - name: orq-transferencias-route
+        paths:
+          - /api/v1/transferencias
+        strip_path: true
+        preserve_host: false
+        methods: [GET, POST, OPTIONS]
+
+plugins:
+  # CORS global — permite que el frontend (React en :5173) llame al gateway
+  - name: cors
+    config:
+      origins:
+        - "http://localhost:5173"
+        - "http://localhost:3000"
+      methods: [GET, POST, PATCH, PUT, DELETE, OPTIONS]
+      headers: [Accept, Authorization, Content-Type, X-Request-Id]
+      exposed_headers: [X-Request-Id]
+      credentials: true
+      max_age: 3600
+
+  # Rate limiting básico por IP — protección ante abuso
+  - name: rate-limiting
+    config:
+      minute: 120
+      policy: local
+
+  # Correlation ID — garantiza que cada request tenga X-Request-Id
+  # (si no vino del cliente, Kong genera uno). La API ya lo usa en el envelope.
+  - name: correlation-id
+    config:
+      header_name: X-Request-Id
+      generator: uuid
+      echo_downstream: true

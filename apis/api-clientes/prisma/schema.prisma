@@ -1,0 +1,68 @@
+// Tallone Bank — schema Prisma para api-clientes
+// Refleja las tablas creadas por infra/postgres/init.sql.
+// No usamos `prisma migrate` todavía: init.sql es la fuente de verdad
+// en Fase 1. Cuando pasemos a migraciones gestionadas por Prisma,
+// corremos `prisma migrate dev --name init` partiendo de este schema.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Cliente {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dni             String    @unique @db.VarChar(20)
+  nombre          String    @db.VarChar(100)
+  apellido        String    @db.VarChar(100)
+  email           String    @unique @db.VarChar(255)
+  telefono        String?   @db.VarChar(30)
+  fechaNacimiento DateTime? @map("fecha_nacimiento") @db.Date
+  activo          Boolean   @default(true)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  usuarios        Usuario[]
+
+  @@index([email])
+  @@index([dni])
+  @@map("clientes")
+}
+
+model Usuario {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId      String?   @map("cliente_id") @db.Uuid
+  username       String    @unique @db.VarChar(60)
+  passwordHash   String    @map("password_hash") @db.VarChar(255)
+  rol            String    @default("cliente") @db.VarChar(20)
+  activo         Boolean   @default(true)
+  ultimoLogin    DateTime? @map("ultimo_login") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cliente        Cliente?  @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  sesiones       Sesion[]
+
+  @@index([clienteId])
+  @@map("usuarios")
+}
+
+model Sesion {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  usuarioId         String    @map("usuario_id") @db.Uuid
+  refreshTokenHash  String    @map("refresh_token_hash") @db.VarChar(255)
+  userAgent         String?   @map("user_agent")
+  ip                String?   @db.Inet
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  usuario           Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([expiresAt])
+  @@map("sesiones")
+}

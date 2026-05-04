@@ -1,0 +1,7 @@
+---
+serverConfVersion: 1
+
+Defaults:
+  policyProject: 'DefaultPolicies'
+
+remoteDefaultQueueManager: '{DefaultPolicies}:Default'

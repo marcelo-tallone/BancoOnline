@@ -1,0 +1,273 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bancoonline-postgres
+    restart: "no"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-banco}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-banco}
+      POSTGRES_DB: ${POSTGRES_DB:-bancoonline}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-banco} -d ${POSTGRES_DB:-bancoonline}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  kong:
+    image: kong:3.6
+    container_name: bancoonline-kong
+    restart: "no"
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /kong/kong.yml
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_LISTEN: "0.0.0.0:8001"
+      KONG_PROXY_LISTEN: "0.0.0.0:8000"
+    ports:
+      - "${KONG_PROXY_PORT:-8000}:8000"
+      - "${KONG_ADMIN_PORT:-8001}:8001"
+    volumes:
+      - ./gateway/kong.yml:/kong/kong.yml:ro
+    depends_on:
+      api-auth:
+        condition: service_started
+      api-clientes:
+        condition: service_started
+      api-cuentas:
+        condition: service_started
+      api-movimientos:
+        condition: service_started
+      orq-alta-cuenta:
+        condition: service_started
+      orq-transferencias:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    container_name: bancoonline-mongo
+    restart: "no"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:-banco}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-banco}
+      MONGO_INITDB_DATABASE: ${MONGO_DB:-bancoonline}
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: bancoonline-redis
+    restart: "no"
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mq:
+    image: icr.io/ibm-messaging/mq:latest
+    platform: linux/amd64
+    container_name: bancoonline-mq
+    restart: "no"
+    environment:
+      LICENSE: accept
+      MQ_QMGR_NAME: ${MQ_QMGR_NAME:-QM1}
+      MQ_APP_PASSWORD: ${MQ_APP_PASSWORD:-banco}
+      MQ_ADMIN_PASSWORD: ${MQ_ADMIN_PASSWORD:-banco}
+    ports:
+      - "${MQ_LISTENER_PORT:-1414}:1414"
+      - "${MQ_CONSOLE_PORT:-9443}:9443"
+    volumes:
+      - mq-data:/mnt/mqm
+      - ./infra/mq/init.mqsc:/etc/mqm/init.mqsc:ro
+    healthcheck:
+      test: ["CMD", "chkmqready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  ace:
+    build: ./servicios-canonicos/svc-transferencias-ace
+    platform: linux/amd64
+    container_name: bancoonline-ace
+    restart: "no"
+    environment:
+      LICENSE: accept
+      ACE_SERVER_NAME: SvcTransferencias
+    ports:
+      - "${ACE_ADMIN_PORT:-7600}:7600"
+      - "${ACE_HTTP_PORT:-7800}:7800"
+    depends_on:
+      mq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # ── Servicios Node (Capa 4, 3, 1) ──────────────────
+
+  api-movimientos:
+    build: ./apis/api-movimientos
+    container_name: bancoonline-api-movimientos
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://banco:banco@postgres:5432/bancoonline?schema=public
+      PORT: "3003"
+      NODE_ENV: development
+    ports:
+      - "3003:3003"
+    volumes:
+      - ./apis/api-movimientos/src:/app/src
+      - ./apis/api-movimientos/prisma:/app/prisma
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-auth:
+    build: ./apis/api-auth
+    container_name: bancoonline-api-auth
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://banco:banco@postgres:5432/bancoonline?schema=public
+      JWT_SECRET: ${JWT_SECRET:-tallone-bank-dev-secret-change-in-prod}
+      PORT: "3004"
+      NODE_ENV: development
+    ports:
+      - "3004:3004"
+    volumes:
+      - ./apis/api-auth/src:/app/src
+      - ./apis/api-auth/prisma:/app/prisma
+      - /app/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-clientes:
+    build: ./apis/api-clientes
+    container_name: bancoonline-api-clientes
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://banco:banco@postgres:5432/bancoonline?schema=public
+      PORT: "3001"
+      NODE_ENV: development
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./apis/api-clientes/src:/app/src
+      - ./apis/api-clientes/prisma:/app/prisma
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-cuentas:
+    build: ./apis/api-cuentas
+    container_name: bancoonline-api-cuentas
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://banco:banco@postgres:5432/bancoonline?schema=public
+      PORT: "3002"
+      NODE_ENV: development
+    ports:
+      - "3002:3002"
+    volumes:
+      - ./apis/api-cuentas/src:/app/src
+      - ./apis/api-cuentas/prisma:/app/prisma
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orq-alta-cuenta:
+    build: ./orquestadores/orq-alta-cuenta
+    container_name: bancoonline-orq-alta-cuenta
+    restart: "no"
+    environment:
+      API_CLIENTES_URL: http://api-clientes:3001/v1
+      API_CUENTAS_URL: http://api-cuentas:3002/v1
+      MONGO_URI: mongodb://banco:banco@mongo:27017/bancoonline?authSource=admin
+      PORT: "3010"
+      NODE_ENV: development
+    ports:
+      - "3010:3010"
+    volumes:
+      - ./orquestadores/orq-alta-cuenta/src:/app/src
+    depends_on:
+      mongo:
+        condition: service_healthy
+      api-clientes:
+        condition: service_started
+      api-cuentas:
+        condition: service_started
+
+  orq-transferencias:
+    build: ./orquestadores/orq-transferencias
+    platform: linux/amd64
+    container_name: bancoonline-orq-transferencias
+    restart: "no"
+    environment:
+      API_CUENTAS_URL: http://api-cuentas:3002/v1
+      MQ_HOST: mq
+      MQ_PORT: "1414"
+      MQ_QMGR_NAME: QM1
+      MQ_CHANNEL: DEV.APP.SVRCONN
+      MQ_USER: app
+      MQ_PASSWORD: ${MQ_APP_PASSWORD:-banco}
+      MONGO_URI: mongodb://banco:banco@mongo:27017/bancoonline?authSource=admin
+      REDIS_URL: redis://redis:6379
+      PORT: "3011"
+      NODE_ENV: development
+    ports:
+      - "3011:3011"
+    volumes:
+      - ./orquestadores/orq-transferencias/src:/app/src
+    depends_on:
+      mq:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api-cuentas:
+        condition: service_started
+
+  frontend-web:
+    build: ./frontend-web
+    container_name: bancoonline-frontend-web
+    restart: "no"
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api/v1
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend-web/src:/app/src
+      - ./frontend-web/public:/app/public
+      - ./frontend-web/index.html:/app/index.html
+    depends_on:
+      - kong
+
+volumes:
+  postgres-data:
+  mongo-data:
+  mq-data:
+  redis-data:
